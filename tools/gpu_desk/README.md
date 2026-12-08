@@ -56,6 +56,8 @@ At startup, GPU Desk opens a pane for each reachable alias with a tmux session a
 
 ## Using the dashboard
 
+The **On startup** selector in the header chooses which hosts are connected after a page refresh. **tmux sessions** is the default and opens reachable aliases that already have tmux sessions. **all SSH hosts** attempts every explicit alias in your SSH config; it attaches to tmux when a session exists and opens an SSH shell otherwise. Unreachable hosts are attempted too and may show connection errors. The choice is saved in this browser profile and applies on the next refresh.
+
 By default, the focused pane fills the main area and the other panes sit in one compact row along the bottom. Click a pane to focus it. “Equalize panes” switches to equal-size tiles with at most four columns. It balances panes across rows and centers any shorter row (for example, six panes become two rows of three). In equalized mode, clicking a pane focuses its terminal without changing the layout. Use ‹ and › to move a pane left or right within its row, and ↑ to move it into the row above. In focused mode, ↑ promotes a thumbnail pane to the main area; moving the focused pane left or right switches to equalized layout so the new position is visible. Use the square icon to maximize a pane; click it again or use “Restore panes” to return to the previous layout.
 
 Each pane header shows its predominant GPU model and count from `nvidia-smi`, for example `[8xH100] - tmux:0`. The pane footer shows a compact GPU summary such as `3 FREE | 4 shubhra | 1 alice`. The dots represent individual GPUs: green is free, blue is reserved by you, and red is reserved by another user. Hover over a dot for that GPU’s status and owner. `chg status` refreshes every 15 seconds.

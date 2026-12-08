@@ -12,7 +12,7 @@
 body{margin:0;background:var(--bg);color:var(--text);font:13px/1.4 ui-sans-serif,system-ui,-apple-system,sans-serif;height:100vh;overflow:hidden}
 header{height:52px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:18px;padding:0 16px;background:#0e1116}
 .brand{font-weight:700;font-size:15px;letter-spacing:.02em}.brand i{color:var(--green);font-style:normal}.sub{color:var(--muted);font-size:12px}
-.actions{display:flex;gap:8px;margin-left:auto}button,select{border:1px solid var(--line);border-radius:7px;background:#171c24;color:var(--text);height:30px;padding:0 10px;font:inherit;cursor:pointer}button:hover{background:#202834;border-color:#3c4857}button.primary{background:#1c3a2d;border-color:#315a45;color:#baf0cd}
+.actions{display:flex;gap:8px;margin-left:auto}.startup-mode{display:flex;align-items:center;gap:7px;color:var(--muted);font-size:11px}.startup-mode select{height:30px;max-width:165px}.startup-mode-note{font-size:10px;white-space:nowrap}button,select{border:1px solid var(--line);border-radius:7px;background:#171c24;color:var(--text);height:30px;padding:0 10px;font:inherit;cursor:pointer}button:hover{background:#202834;border-color:#3c4857}button.primary{background:#1c3a2d;border-color:#315a45;color:#baf0cd}
 #statusline{height:30px;display:flex;align-items:center;padding:0 16px;color:var(--muted);gap:16px;border-bottom:1px solid #1b2028;font-size:11px;white-space:nowrap;overflow:hidden}
 .status-legend,.status-legend span{display:flex;align-items:center;gap:5px}.status-legend{gap:10px}.key-dot{width:7px;height:7px;border-radius:50%;display:inline-block}.key-dot.free{background:var(--green)}.key-dot.mine{background:var(--blue)}.key-dot.other{background:var(--red)}.status-hint{margin-left:auto}
 #grid{--thumb-height:clamp(132px,18vh,220px);height:calc(100vh - 82px);padding:8px;display:grid;grid-template-columns:repeat(var(--thumb-count,1),minmax(0,1fr));grid-template-rows:minmax(0,1fr) var(--thumb-height);gap:8px;overflow:hidden}
@@ -41,18 +41,26 @@ button:disabled{opacity:.35;cursor:default}
 #modal{position:fixed;inset:0;background:#0009;display:grid;place-items:center}#dialog{width:min(380px,90vw);padding:20px;background:#151a21;border:1px solid #343c48;border-radius:12px;box-shadow:0 18px 70px #0009}#dialog h3{margin:0 0 14px}#dialog select{width:100%;margin:0 0 12px}#dialog .row{display:flex;justify-content:flex-end;gap:8px}.hint{color:var(--muted);font-size:11px;margin-top:12px}
 </style></head>
 <body>
-<header><div class="brand"><i>◉</i> GPU Desk</div><div class="sub">SSH · tmux · canhazgpu</div><div class="actions"><button id="equal">Equalize panes</button><button id="add" class="primary">＋ Add pane</button></div></header>
+<header><div class="brand"><i>◉</i> GPU Desk</div><div class="sub">SSH · tmux · canhazgpu</div><div class="actions"><label class="startup-mode" for="startup-mode">On startup<select id="startup-mode" aria-label="Hosts to connect on startup"><option value="sessions">tmux sessions</option><option value="all">all SSH hosts</option></select></label><span id="startup-mode-note" class="sub startup-mode-note">Saved in this browser</span><button id="equal">Equalize panes</button><button id="add" class="primary">＋ Add pane</button></div></header>
 <div id="statusline"><span id="summary">Scanning SSH hosts for tmux sessions…</span><span class="status-legend"><span><i class="key-dot free"></i>free</span><span><i class="key-dot mine"></i>yours</span><span><i class="key-dot other"></i>other users</span></span><span class="status-hint">Select: Option-drag on Mac (Shift-drag elsewhere) · ⌘C/Ctrl+C copies recent selection · paste with ⌘V · ⧉ copy again</span></div>
 <main id="grid"></main>
 <div id="copy-toast" role="status" aria-live="polite"></div>
 <div id="modal" class="hidden"><div id="dialog"><h3>Add another pane</h3><select id="hostselect"></select><div class="row"><button id="cancel">Cancel</button><button id="connect" class="primary">Connect pane</button></div><div class="hint">Hosts with tmux attach to the oldest session; hosts without tmux open an SSH shell.</div></div></div>
 <script>
-const grid=document.querySelector('#grid'),modal=document.querySelector('#modal'),select=document.querySelector('#hostselect'),equalButton=document.querySelector('#equal');
+const grid=document.querySelector('#grid'),modal=document.querySelector('#modal'),select=document.querySelector('#hostselect'),equalButton=document.querySelector('#equal'),startupModeSelect=document.querySelector('#startup-mode'),startupModeNote=document.querySelector('#startup-mode-note');
 let SSH_USER='HDCharles';
 let hosts=[],panes=[],active=null,paneN=0,layoutMode='focus',restoreLayoutMode='focus';
-let copyToastTimer=0;
+let copyToastTimer=0,startupMode='sessions';
+try{startupMode=localStorage.getItem('gpu-desk-startup-mode')==='all'?'all':'sessions'}catch{}
+startupModeSelect.value=startupMode;
+startupModeSelect.addEventListener('change',()=>{
+  startupMode=startupModeSelect.value==='all'?'all':'sessions';
+  try{localStorage.setItem('gpu-desk-startup-mode',startupMode);startupModeNote.textContent='Saved · refresh to apply'}
+  catch{startupModeNote.textContent='Could not save setting'}
+});
 
 async function init(){
+  const modeForThisLoad=startupMode;
   try{
     const d=await fetch('/api/discover').then(r=>r.json());
     if(d.ssh_user)SSH_USER=d.ssh_user;
@@ -62,10 +70,17 @@ async function init(){
       return `<option value="${esc(h.host)}">${esc(h.name)} · ${esc(h.host)}${esc(availability)}</option>`;
     }).join('');
     const sessionHosts=hosts.filter(h=>h.reachable&&h.session);
-    document.querySelector('#summary').textContent=sessionHosts.length
-      ?`Found ${sessionHosts.length} reachable host${sessionHosts.length===1?'':'s'} with tmux sessions · ${hosts.length} SSH hosts available to add · oldest session selected · SSH user ${SSH_USER}`
-      :`No reachable SSH hosts have a tmux session · ${hosts.length} SSH hosts available to add`;
-    sessionHosts.forEach(addPane);
+    const initialHosts=modeForThisLoad==='all'?hosts:sessionHosts;
+    if(modeForThisLoad==='all'){
+      document.querySelector('#summary').textContent=hosts.length
+        ?`Connecting to all ${hosts.length} SSH hosts · ${sessionHosts.length} reachable with tmux · SSH user ${SSH_USER}`
+        :'No SSH host aliases found in SSH config';
+    }else{
+      document.querySelector('#summary').textContent=sessionHosts.length
+        ?`Found ${sessionHosts.length} reachable host${sessionHosts.length===1?'':'s'} with tmux sessions · ${hosts.length} SSH hosts available to add · oldest session selected · SSH user ${SSH_USER}`
+        :`No reachable SSH hosts have a tmux session · ${hosts.length} SSH hosts available to add`;
+    }
+    initialHosts.forEach(addPane);
     syncGrid();
     if(panes.length)selectPane(panes.at(-1));
     poll();
