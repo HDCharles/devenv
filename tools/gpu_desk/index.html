@@ -48,13 +48,14 @@ button:disabled{opacity:.35;cursor:default}
 <div id="modal" class="hidden"><div id="dialog"><h3>Add another pane</h3><select id="hostselect"></select><div class="row"><button id="cancel">Cancel</button><button id="connect" class="primary">Connect pane</button></div><div class="hint">Hosts with tmux attach to the oldest session; hosts without tmux open an SSH shell.</div></div></div>
 <script>
 const grid=document.querySelector('#grid'),modal=document.querySelector('#modal'),select=document.querySelector('#hostselect'),equalButton=document.querySelector('#equal');
-const SSH_USER='HDCharles';
+let SSH_USER='HDCharles';
 let hosts=[],panes=[],active=null,paneN=0,layoutMode='focus',restoreLayoutMode='focus';
 let copyToastTimer=0;
 
 async function init(){
   try{
     const d=await fetch('/api/discover').then(r=>r.json());
+    if(d.ssh_user)SSH_USER=d.ssh_user;
     hosts=d.hosts;
     select.innerHTML=hosts.map(h=>{
       const availability=h.session?` · tmux ${h.session}`:h.reachable?' · no tmux (opens SSH shell)':' · SSH status unknown';

@@ -3,6 +3,7 @@
 import base64
 import hashlib
 import concurrent.futures
+import glob
 import json
 import os
 import pty
@@ -23,20 +24,56 @@ ROOT = Path(__file__).parent
 PORT = int(os.environ.get("GPU_DASH_PORT", "8765"))
 SSH_USER = os.environ.get("GPU_DASH_SSH_USER", "HDCharles")
 
-def ssh_hosts():
-    config = Path(os.environ.get("SSH_CONFIG", str(Path.home() / ".ssh/config")))
-    hosts = []
+def ssh_config_path():
+    configured = os.environ.get("SSH_CONFIG")
+    if configured:
+        return Path(os.path.expandvars(os.path.expanduser(configured)))
+    return Path.home() / ".ssh" / "config"
+
+def read_ssh_host_aliases(config, visited):
     try:
-        for line in config.read_text().splitlines():
-            m = re.match(r"\s*Host\s+(.+)", line, re.I)
-            if m:
-                hosts.extend(x for x in m.group(1).split() if not any(c in x for c in "*!?"))
+        config = Path(config).resolve()
+        if config in visited:
+            return []
+        visited.add(config)
+        lines = config.read_text().splitlines()
     except OSError:
-        pass
-    return list(dict.fromkeys(hosts))
+        return []
+    aliases = []
+    for line in lines:
+        try:
+            fields = shlex.split(line, comments=True, posix=True)
+        except ValueError:
+            continue
+        if not fields:
+            continue
+        directive = fields[0].lower()
+        if directive == "include":
+            for include in fields[1:]:
+                pattern = os.path.expandvars(os.path.expanduser(include))
+                if not os.path.isabs(pattern):
+                    pattern = str(Path.home() / ".ssh" / pattern)
+                for included_path in sorted(glob.glob(pattern)):
+                    aliases.extend(read_ssh_host_aliases(included_path, visited))
+        elif directive == "host":
+            aliases.extend(alias for alias in fields[1:] if not any(c in alias for c in "*!?"))
+    return aliases
+
+def ssh_hosts():
+    aliases = read_ssh_host_aliases(ssh_config_path(), set())
+    unique, seen = [], set()
+    for alias in aliases:
+        key = alias.casefold()
+        if key not in seen:
+            unique.append(alias)
+            seen.add(key)
+    return unique
 
 def ssh_base(batch=True):
-    args = ["ssh", "-l", SSH_USER, "-o", "ConnectTimeout=4", "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=1"]
+    args = ["ssh"]
+    if os.environ.get("SSH_CONFIG"):
+        args += ["-F", str(ssh_config_path())]
+    args += ["-l", SSH_USER, "-o", "ConnectTimeout=4", "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=1"]
     if batch:
         args += ["-o", "BatchMode=yes"]
     return args
@@ -133,7 +170,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(101, "Switching Protocols"); self.send_header("Upgrade", "websocket"); self.send_header("Connection", "Upgrade"); self.send_header("Sec-WebSocket-Accept", accept); self.end_headers()
             self.connection.settimeout(None); self.websocket(); return
         if self.path == "/api/discover":
-            body = json.dumps({"hosts": discover_hosts()}).encode()
+            body = json.dumps({"hosts": discover_hosts(), "ssh_user": SSH_USER}).encode()
             self.send_response(200); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body); return
         path = ROOT / ("index.html" if self.path in ("/", "/index.html") else self.path.lstrip("/"))
         if not path.is_file() or ROOT not in path.resolve().parents: self.send_error(404); return
