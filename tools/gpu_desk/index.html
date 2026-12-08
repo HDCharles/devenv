@@ -1,0 +1,415 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GPU Desk</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.css">
+<script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.10.0/lib/addon-fit.js"></script>
+<style>
+:root{color-scheme:dark;--bg:#0b0d10;--surface:#12161c;--line:#252c36;--muted:#8792a2;--text:#e6ebf2;--green:#52d38b;--blue:#69a5ff;--red:#ef6b70}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:13px/1.4 ui-sans-serif,system-ui,-apple-system,sans-serif;height:100vh;overflow:hidden}
+header{height:52px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:18px;padding:0 16px;background:#0e1116}
+.brand{font-weight:700;font-size:15px;letter-spacing:.02em}.brand i{color:var(--green);font-style:normal}.sub{color:var(--muted);font-size:12px}
+.actions{display:flex;gap:8px;margin-left:auto}button,select{border:1px solid var(--line);border-radius:7px;background:#171c24;color:var(--text);height:30px;padding:0 10px;font:inherit;cursor:pointer}button:hover{background:#202834;border-color:#3c4857}button.primary{background:#1c3a2d;border-color:#315a45;color:#baf0cd}
+#statusline{height:30px;display:flex;align-items:center;padding:0 16px;color:var(--muted);gap:16px;border-bottom:1px solid #1b2028;font-size:11px;white-space:nowrap;overflow:hidden}
+.status-legend,.status-legend span{display:flex;align-items:center;gap:5px}.status-legend{gap:10px}.key-dot{width:7px;height:7px;border-radius:50%;display:inline-block}.key-dot.free{background:var(--green)}.key-dot.mine{background:var(--blue)}.key-dot.other{background:var(--red)}.status-hint{margin-left:auto}
+#grid{--thumb-height:clamp(132px,18vh,220px);height:calc(100vh - 82px);padding:8px;display:grid;grid-template-columns:repeat(var(--thumb-count,1),minmax(0,1fr));grid-template-rows:minmax(0,1fr) var(--thumb-height);gap:8px;overflow:hidden}
+#grid[data-pane-count="1"]{grid-template-rows:minmax(0,1fr)}
+#grid.equalized{grid-template-columns:repeat(var(--equal-columns,2),minmax(0,1fr));grid-template-rows:repeat(var(--equal-rows,1),minmax(120px,1fr));grid-auto-flow:row;overflow:auto}
+#grid.equalized .pane.focused{grid-column:auto;grid-row:auto}
+#grid.maximized-view{display:block;position:relative}
+.pane{min-width:0;min-height:0;background:var(--surface);border:1px solid var(--line);border-radius:7px;overflow:hidden;display:flex;flex-direction:column}
+.pane.active{border-color:#5477a6;box-shadow:0 0 0 1px #5477a633}
+.pane.focused{grid-column:1/-1;grid-row:1}
+.panehead{height:29px;flex:none;display:flex;align-items:center;padding:0 8px;gap:7px;border-bottom:1px solid var(--line);background:#151a21;min-width:0}
+.dot{width:7px;height:7px;flex:none;border-radius:50%;background:#596372}.dot.live{background:var(--green);box-shadow:0 0 7px #68d39188}
+.host{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.gpu-type{color:#c0cbd9;font:10px/1 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:nowrap;flex:none}.state{color:var(--muted);font-size:10px;white-space:nowrap}.panehead .grow{flex:1;min-width:2px}
+.iconbtn{height:22px;width:23px;flex:none;padding:0;color:#9ba6b5;border:0;background:transparent}.term{flex:1;min-height:0;padding:3px 5px}.term .xterm{height:100%}.term .xterm-viewport{overflow-y:auto!important}
+.move-btn{width:20px;font-size:12px}.move-btn:disabled{opacity:.3;cursor:default}
+button:disabled{opacity:.35;cursor:default}
+.terminal-toggle{font-size:11px;font-weight:700}.terminal-toggle.has-terminal{color:var(--blue)}.terminal-toggle.visible{background:#202a37;border-radius:5px}
+.gpu{height:24px;flex:none;padding:0 8px;border-top:1px solid var(--line);background:#101419;display:flex;align-items:center;gap:8px;min-width:0;overflow:hidden}
+.gpu-dots{display:flex;align-items:center;gap:4px;flex:none}.gpu-dot{width:7px;height:7px;border-radius:50%;display:block;flex:none}.gpu-dot.free{background:var(--green);box-shadow:0 0 5px #52d38b66}.gpu-dot.mine{background:var(--blue);box-shadow:0 0 5px #69a5ff66}.gpu-dot.other{background:var(--red);box-shadow:0 0 5px #ef6b7066}.gpu-dot.unknown{background:#758091}
+.gpu-summary{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#a9b4c2;font:10px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace}.gpu-summary.unavailable{color:#e29a9d}
+#grid.maximized-view .pane{display:none}#grid.maximized-view .pane.maximized{display:flex;width:100%;height:100%;border-radius:8px}
+#copy-toast{position:fixed;z-index:200;right:16px;bottom:16px;padding:9px 13px;border:1px solid #365941;border-radius:8px;background:#14251b;color:#c7f5d4;box-shadow:0 8px 30px #0009;opacity:0;transform:translateY(5px);pointer-events:none;transition:opacity .12s,transform .12s}#copy-toast.visible{opacity:1;transform:translateY(0)}
+.aux-window{position:fixed;z-index:100;right:18px;bottom:18px;width:min(760px,calc(100vw - 36px));height:min(58vh,560px);min-height:190px;background:#11161d;border:1px solid #455264;border-radius:9px;box-shadow:0 18px 60px #000c;display:flex;flex-direction:column;overflow:hidden}
+.aux-head{height:34px;flex:none;display:flex;align-items:center;gap:8px;padding:0 9px;background:#19212b;border-bottom:1px solid var(--line)}.aux-name{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.aux-state{color:var(--muted);font-size:10px;white-space:nowrap}.aux-grow{flex:1}.aux-minimize,.aux-close,.aux-copy{height:23px;width:27px;padding:0;border:0;background:transparent;color:#aab6c5;font-size:16px;line-height:1}.aux-close{font-size:14px}.aux-term{flex:1;min-height:0;padding:5px}.aux-term .xterm{height:100%}
+.hidden{display:none!important}
+#modal{position:fixed;inset:0;background:#0009;display:grid;place-items:center}#dialog{width:min(380px,90vw);padding:20px;background:#151a21;border:1px solid #343c48;border-radius:12px;box-shadow:0 18px 70px #0009}#dialog h3{margin:0 0 14px}#dialog select{width:100%;margin:0 0 12px}#dialog .row{display:flex;justify-content:flex-end;gap:8px}.hint{color:var(--muted);font-size:11px;margin-top:12px}
+</style></head>
+<body>
+<header><div class="brand"><i>◉</i> GPU Desk</div><div class="sub">SSH · tmux · canhazgpu</div><div class="actions"><button id="equal">Equalize panes</button><button id="add" class="primary">＋ Add pane</button></div></header>
+<div id="statusline"><span id="summary">Scanning SSH hosts for tmux sessions…</span><span class="status-legend"><span><i class="key-dot free"></i>free</span><span><i class="key-dot mine"></i>yours</span><span><i class="key-dot other"></i>other users</span></span><span class="status-hint">Select: Option-drag on Mac (Shift-drag elsewhere) · ⌘C/Ctrl+C copies recent selection · paste with ⌘V · ⧉ copy again</span></div>
+<main id="grid"></main>
+<div id="copy-toast" role="status" aria-live="polite"></div>
+<div id="modal" class="hidden"><div id="dialog"><h3>Add another pane</h3><select id="hostselect"></select><div class="row"><button id="cancel">Cancel</button><button id="connect" class="primary">Connect pane</button></div><div class="hint">Hosts with tmux attach to the oldest session; hosts without tmux open an SSH shell.</div></div></div>
+<script>
+const grid=document.querySelector('#grid'),modal=document.querySelector('#modal'),select=document.querySelector('#hostselect'),equalButton=document.querySelector('#equal');
+const SSH_USER='HDCharles';
+let hosts=[],panes=[],active=null,paneN=0,layoutMode='focus',restoreLayoutMode='focus';
+let copyToastTimer=0;
+
+async function init(){
+  try{
+    const d=await fetch('/api/discover').then(r=>r.json());
+    hosts=d.hosts;
+    select.innerHTML=hosts.map(h=>{
+      const availability=h.session?` · tmux ${h.session}`:h.reachable?' · no tmux (opens SSH shell)':' · SSH status unknown';
+      return `<option value="${esc(h.host)}">${esc(h.name)} · ${esc(h.host)}${esc(availability)}</option>`;
+    }).join('');
+    const sessionHosts=hosts.filter(h=>h.reachable&&h.session);
+    document.querySelector('#summary').textContent=sessionHosts.length
+      ?`Found ${sessionHosts.length} reachable host${sessionHosts.length===1?'':'s'} with tmux sessions · ${hosts.length} SSH hosts available to add · oldest session selected · SSH user ${SSH_USER}`
+      :`No reachable SSH hosts have a tmux session · ${hosts.length} SSH hosts available to add`;
+    sessionHosts.forEach(addPane);
+    syncGrid();
+    if(panes.length)selectPane(panes.at(-1));
+    poll();
+  }catch(e){document.querySelector('#summary').textContent='Could not scan SSH hosts';}
+}
+
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function legacyClipboardCopy(text){
+  const field=document.createElement('textarea');field.value=text;field.setAttribute('readonly','');
+  field.style.position='fixed';field.style.left='-9999px';field.style.top='0';document.body.append(field);
+  const previousFocus=document.activeElement;let copied=false;
+  try{field.focus({preventScroll:true});field.select();copied=document.execCommand('copy')}catch{}
+  field.remove();if(previousFocus?.isConnected)previousFocus.focus({preventScroll:true});return copied;
+}
+function terminalSelection(term){
+  const text=term.getSelection();if(text)return text;
+  const selection=window.getSelection(),node=selection?.anchorNode,element=node?.nodeType===Node.ELEMENT_NODE?node:node?.parentElement;
+  return element&&term.element?.contains(element)?selection.toString():'';
+}
+function setCopyResult(button,result){
+  if(!button.isConnected)return;
+  const original=button.dataset.copyIcon||'⧉',copied=result==='Copied to clipboard';
+  button.dataset.copyIcon=original;button.textContent=copied?'✓':result==='Copy failed'?'!':original;
+  button.title=result;button.setAttribute('aria-label',result);
+  const toast=document.querySelector('#copy-toast');
+  if(toast){toast.textContent=copied?'Copied to clipboard · paste with ⌘V':result;toast.classList.add('visible');clearTimeout(copyToastTimer);copyToastTimer=setTimeout(()=>toast.classList.remove('visible'),1600)}
+  setTimeout(()=>{if(button.isConnected){button.title='Copy selected text';button.setAttribute('aria-label','Copy selected text');button.textContent=original}},1300);
+}
+function copyTerminalText(text,button){
+  if(!text){setCopyResult(button,'Select terminal text first');return false;}
+  // Try the modern API first so the terminal keeps its visible selection. The
+  // clipboard call starts synchronously during mouseup while browser activation is live.
+  try{
+    if(navigator.clipboard?.writeText){
+      navigator.clipboard.writeText(text).then(()=>setCopyResult(button,'Copied to clipboard')).catch(()=>{
+        if(legacyClipboardCopy(text))setCopyResult(button,'Copied to clipboard');else setCopyResult(button,'Copy failed');
+      });
+      return true;
+    }
+  }catch{}
+  if(legacyClipboardCopy(text)){setCopyResult(button,'Copied to clipboard');return true;}
+  setCopyResult(button,'Copy failed');return false;
+}
+function copyTerminalSelection(term,button,fallback=''){return copyTerminalText(terminalSelection(term)||fallback,button)}
+function enableTerminalCopy(term,button){
+  // Keep this control available even if a browser misses xterm's selection
+  // event; copyTerminalSelection checks both xterm and DOM selections on click.
+  button.disabled=false;
+  let dragSelection='',recentSelection='',selectionTimer=0;
+  const rememberSelection=text=>{
+    recentSelection=text;clearTimeout(selectionTimer);
+    selectionTimer=setTimeout(()=>{recentSelection='';selectionTimer=0},5000);
+  };
+  const clearRecentSelection=()=>{recentSelection='';clearTimeout(selectionTimer);selectionTimer=0;};
+  term.onSelectionChange(()=>{const text=term.getSelection();if(text){dragSelection=text;rememberSelection(text);}});
+  // Some live terminal programs clear xterm's highlight as soon as they redraw.
+  // Save each non-empty selection and copy it on mouse release, before that redraw
+  // or the pane's focus resize can discard it.
+  const finishSelection=()=>{
+    if(!dragSelection){clearRecentSelection();return;}
+    const text=dragSelection;dragSelection='';copyTerminalText(text,button);
+    rememberSelection(text);
+  };
+  term.element.addEventListener('mousedown',()=>{
+    dragSelection='';document.addEventListener('mouseup',finishSelection,{once:true});
+  },true);
+  button.onclick=e=>{e.stopPropagation();copyTerminalSelection(term,button,recentSelection)};
+  term.attachCustomKeyEventHandler(event=>{
+    if(event.type==='keydown'&&(event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==='c'){
+      if(terminalSelection(term)||recentSelection){copyTerminalSelection(term,button,recentSelection);event.preventDefault();return false;}
+    }
+    return true;
+  });
+}
+function openModal(){if(hosts.length)modal.classList.remove('hidden');}
+document.querySelector('#add').onclick=openModal;
+document.querySelector('#cancel').onclick=()=>modal.classList.add('hidden');
+modal.onclick=e=>{if(e.target===modal)modal.classList.add('hidden')};
+document.querySelector('#connect').onclick=()=>{
+  const h=hosts.find(x=>x.host===select.value);
+  if(h){const p=addPane(h);selectPane(p);refreshGpu(p);}
+  modal.classList.add('hidden');
+};
+
+function addPane(info){
+  const id=++paneN,host=info.host||info,name=info.name||info,session=info.session,mode=info.mode||(session?'tmux':'shell'),el=document.createElement('section');
+  el.className='pane';
+  el.innerHTML=`<div class="panehead"><span class="dot"></span><span class="host" title="${esc(host)}">${esc(name)}</span><span class="gpu-type" aria-label="Predominant GPU type"></span><span class="state">${session?' - tmux:'+esc(session):mode==='shell'?'connecting…':' - SSH shell'}</span><span class="grow"></span><button class="iconbtn move-btn move-left" title="Move pane left" aria-label="Move pane left">‹</button><button class="iconbtn move-btn move-right" title="Move pane right" aria-label="Move pane right">›</button><button class="iconbtn move-btn move-up" title="Move pane up" aria-label="Move pane up">↑</button><button class="iconbtn copy-selection" title="Copy selected text" aria-label="Copy selected text" disabled>⧉</button><button class="iconbtn terminal-toggle" title="Open server terminal">T</button><button class="iconbtn expand" title="Maximize pane">□</button><button class="iconbtn close" title="Close pane">×</button></div><div class="term"></div>`;
+  grid.append(el);
+  const term=new Terminal({cursorBlink:true,fontFamily:'SFMono-Regular,Menlo,Consolas,monospace',fontSize:10,scrollback:3000,macOptionClickForcesSelection:true,theme:{background:'#12161c',foreground:'#d7dee9',cursor:'#78a9ff',selectionBackground:'#425777'}});
+  const fit=new FitAddon.FitAddon();term.loadAddon(fit);term.open(el.querySelector('.term'));
+  enableTerminalCopy(term,el.querySelector('.copy-selection'));
+  const pane={id,host,name,session,mode,el,term,fit,ws:null,aux:null,auxButton:el.querySelector('.terminal-toggle')};panes.push(pane);syncGrid();
+  el.onclick=()=>activatePane(pane);
+  el.querySelector('.move-left').onclick=e=>{e.stopPropagation();movePane(pane,-1)};
+  el.querySelector('.move-right').onclick=e=>{e.stopPropagation();movePane(pane,1)};
+  el.querySelector('.move-up').onclick=e=>{e.stopPropagation();movePane(pane,'up')};
+  pane.auxButton.onclick=e=>{e.stopPropagation();toggleAuxTerminal(pane)};
+  el.querySelector('.expand').onclick=e=>{e.stopPropagation();toggleMax(pane)};
+  el.querySelector('.close').onclick=e=>{
+    e.stopPropagation();if(pane.ws)pane.ws.close();destroyAuxTerminal(pane);term.dispose();el.remove();panes=panes.filter(p=>p!==pane);
+    syncGrid();if(active===pane){const next=panes.at(-1)||null;if(layoutMode==='equalized')activatePane(next);else selectPane(next);}else setTimeout(sizeTerminals,70);
+  };
+  term.onData(data=>{if(pane.ws?.readyState===1)pane.ws.send(JSON.stringify({type:'input',data:btoa(unescape(encodeURIComponent(data)))}))});
+  connect(pane);return pane;
+}
+
+function syncGrid(){
+  const count=panes.length,rows=Math.max(1,Math.ceil(count/4)),columns=Math.max(1,Math.ceil(count/rows));
+  grid.dataset.paneCount=String(count);
+  grid.style.setProperty('--thumb-count',String(Math.max(1,count-1)));
+  grid.style.setProperty('--pane-count',String(Math.max(1,count)));
+  grid.style.setProperty('--equal-columns',String(columns*2));
+  grid.style.setProperty('--equal-rows',String(rows));
+  if(layoutMode==='equalized'&&!grid.classList.contains('maximized-view')){
+    const shortRowSize=Math.floor(count/rows),longRows=count%rows;
+    let index=0;
+    for(let row=0;row<rows;row++){
+      const rowSize=shortRowSize+(row<longRows?1:0),firstTrack=columns-rowSize;
+      for(let column=0;column<rowSize;column++){
+        const pane=panes[index++];
+        pane.el.style.gridColumn=`${firstTrack+column*2+1} / span 2`;
+        pane.el.style.gridRow=String(row+1);
+      }
+    }
+  }else panes.forEach(p=>{p.el.style.gridColumn='';p.el.style.gridRow='';});
+  updateMoveButtons();
+}
+function moveTarget(p,direction){
+  if(grid.classList.contains('maximized-view'))return null;
+  if(layoutMode!=='equalized'&&p!==active){
+    if(direction==='up')return active;
+    const thumbnails=panes.filter(q=>q!==active),index=thumbnails.indexOf(p);
+    return thumbnails[index+direction]||null;
+  }
+  if(direction==='up'&&layoutMode!=='equalized')return null;
+  const index=panes.indexOf(p),count=panes.length,rows=Math.max(1,Math.ceil(count/4));
+  const columns=Math.max(1,Math.ceil(count/rows)),base=Math.floor(count/rows),longRows=count%rows,rowInfo=[];let start=0;
+  for(let row=0;row<rows;row++){
+    const size=base+(row<longRows?1:0);
+    rowInfo.push({row,start,size,firstTrack:columns-size});
+    start+=size;
+  }
+  const current=rowInfo.find(info=>index>=info.start&&index<info.start+info.size);
+  if(!current)return null;
+  if(direction==='up'){
+    if(current.row===0)return null;
+    const upper=rowInfo[current.row-1],center=current.firstTrack+(index-current.start)*2+1;
+    let bestIndex=-1,bestDistance=Infinity,bestCenter=Infinity;
+    for(let column=0;column<upper.size;column++){
+      const candidateCenter=upper.firstTrack+column*2+1,distance=Math.abs(candidateCenter-center);
+      if(distance<bestDistance||(distance===bestDistance&&candidateCenter<bestCenter)){
+        bestIndex=upper.start+column;bestDistance=distance;bestCenter=candidateCenter;
+      }
+    }
+    return bestIndex>=0?panes[bestIndex]:null;
+  }
+  const column=index-current.start,nextColumn=column+direction;
+  return nextColumn>=0&&nextColumn<current.size?panes[current.start+nextColumn]:null;
+}
+function updateMoveButtons(){
+  panes.forEach(p=>{
+    p.el.querySelector('.move-left').disabled=!moveTarget(p,-1);
+    p.el.querySelector('.move-right').disabled=!moveTarget(p,1);
+    p.el.querySelector('.move-up').disabled=!moveTarget(p,'up');
+  });
+}
+function movePane(p,direction){
+  const neighbor=moveTarget(p,direction);if(!neighbor)return;
+  const promoteFromThumbnail=layoutMode!=='equalized'&&direction==='up'&&p!==active;
+  if(layoutMode!=='equalized'&&p===active&&direction!=='up'){
+    layoutMode='equalized';grid.classList.add('equalized');
+    panes.forEach(q=>q.el.classList.remove('maximized'));
+  }
+  const from=panes.indexOf(p),to=panes.indexOf(neighbor);
+  [panes[from],panes[to]]=[panes[to],panes[from]];
+  panes.forEach(q=>grid.append(q.el));
+  if(promoteFromThumbnail)selectPane(p);
+  else{syncGrid();updateLayoutButton();setTimeout(sizeTerminals,70)}
+}
+function updateLayoutButton(){equalButton.textContent=grid.classList.contains('maximized-view')?'Restore panes':layoutMode==='equalized'?'Focus active':'Equalize panes';}
+function activatePane(p){
+  if(!p)return;
+  if(layoutMode==='equalized'){
+    active=p;panes.forEach(q=>q.el.classList.toggle('active',q===p));p.term.focus();updateLayoutButton();return;
+  }
+  selectPane(p);
+}
+function selectPane(p){
+  active=p;layoutMode='focus';grid.classList.remove('equalized','maximized-view');
+  panes.forEach(q=>{q.el.classList.toggle('active',q===p);q.el.classList.toggle('focused',q===p);q.el.classList.remove('maximized');});
+  syncGrid();updateLayoutButton();setTimeout(sizeTerminals,70);
+}
+function toggleMax(p){
+  if(grid.classList.contains('maximized-view')){restoreMaxView();return;}
+  restoreLayoutMode=layoutMode;
+  active=p;layoutMode='focus';grid.classList.remove('equalized');grid.classList.add('maximized-view');
+  panes.forEach(q=>{q.el.classList.toggle('active',q===p);q.el.classList.toggle('focused',q===p);q.el.classList.toggle('maximized',q===p);});
+  syncGrid();updateLayoutButton();setTimeout(sizeTerminals,70);
+}
+function restoreMaxView(){
+  grid.classList.remove('maximized-view');panes.forEach(q=>q.el.classList.remove('maximized'));
+  if(restoreLayoutMode==='equalized'){
+    layoutMode='equalized';grid.classList.add('equalized');panes.forEach(q=>q.el.classList.toggle('active',q===active));
+    syncGrid();updateLayoutButton();setTimeout(sizeTerminals,70);
+  }else selectPane(active);
+}
+function toggleLayout(){
+  if(grid.classList.contains('maximized-view')){restoreMaxView();return;}
+  if(layoutMode==='equalized'){selectPane(active||panes.at(-1)||null);return;}
+  layoutMode='equalized';grid.classList.remove('maximized-view');grid.classList.add('equalized');
+  panes.forEach(q=>q.el.classList.remove('maximized'));
+  syncGrid();updateLayoutButton();setTimeout(sizeTerminals,70);
+}
+function sizeTerminals(){
+  panes.forEach(p=>{
+    const size=layoutMode==='equalized'?10:grid.classList.contains('maximized-view')?(p===active?14:9):(p===active?12:9);
+    p.term.options.fontSize=size;resize(p);
+  });
+}
+function resize(p){try{p.fit.fit();if(p.ws?.readyState===1)p.ws.send(JSON.stringify({type:'resize',cols:p.term.cols,rows:p.term.rows}))}catch{}}
+function connect(p){
+  const ws=new WebSocket(`ws://${location.host}/ws`);p.ws=ws;
+  ws.onopen=()=>{resize(p);ws.send(JSON.stringify({type:'connect',mode:p.mode,host:p.host,session:p.session,cols:p.term.cols,rows:p.term.rows}))};
+  ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.type==='output')p.term.write(Uint8Array.from(atob(m.data),c=>c.charCodeAt(0)));if(m.type==='connected'){p.el.querySelector('.state').textContent=p.mode==='tmux'?' - tmux:'+p.session:' - SSH shell';p.el.querySelector('.dot').classList.add('live')}if(m.type==='exit'){p.exitCode=m.code;p.el.querySelector('.state').textContent='SSH exited ('+m.code+')';p.el.querySelector('.dot').classList.remove('live')}if(m.type==='error')p.term.writeln('\r\n\x1b[31m'+m.text+'\x1b[0m')};
+  ws.onerror=()=>{if(p.exitCode===undefined)p.el.querySelector('.state').textContent='WebSocket error'};
+  ws.onclose=e=>{if(p.exitCode===undefined)p.el.querySelector('.state').textContent='WebSocket closed ('+e.code+')';p.el.querySelector('.dot').classList.remove('live')};
+}
+function ensureAuxTerminal(p){
+  if(p.aux)return p.aux;
+  const panel=document.createElement('section');panel.className='aux-window hidden';panel.setAttribute('role','dialog');panel.setAttribute('aria-label',`Server terminal for ${p.name}`);
+  panel.innerHTML=`<div class="aux-head"><span class="dot"></span><span class="aux-name" title="${esc(p.host)}">Terminal · ${esc(p.name)}</span><span class="aux-state">Not connected</span><span class="aux-grow"></span><button class="aux-copy" title="Copy selected text" aria-label="Copy selected text" disabled>⧉</button><button class="aux-minimize" title="Minimize terminal" aria-label="Minimize terminal">−</button><button class="aux-close" title="Close terminal" aria-label="Close terminal">×</button></div><div class="aux-term"></div>`;
+  document.body.append(panel);
+  const term=new Terminal({cursorBlink:true,fontFamily:'SFMono-Regular,Menlo,Consolas,monospace',fontSize:12,scrollback:5000,macOptionClickForcesSelection:true,theme:{background:'#11161d',foreground:'#d7dee9',cursor:'#78a9ff',selectionBackground:'#425777'}});
+  const fit=new FitAddon.FitAddon();term.loadAddon(fit);term.open(panel.querySelector('.aux-term'));
+  enableTerminalCopy(term,panel.querySelector('.aux-copy'));
+  const aux={panel,term,fit,ws:null,state:panel.querySelector('.aux-state'),dot:panel.querySelector('.dot'),visible:false};p.aux=aux;
+  p.auxButton.classList.add('has-terminal');
+  panel.querySelector('.aux-minimize').onclick=()=>hideAuxTerminal(p);
+  panel.querySelector('.aux-close').onclick=()=>destroyAuxTerminal(p);
+  term.onData(data=>{if(aux.ws?.readyState===1)aux.ws.send(JSON.stringify({type:'input',data:btoa(unescape(encodeURIComponent(data)))}))});
+  return aux;
+}
+function toggleAuxTerminal(p){
+  if(p.aux?.visible){hideAuxTerminal(p);return;}
+  panes.forEach(other=>{if(other!==p&&other.aux?.visible)hideAuxTerminal(other);});
+  const aux=ensureAuxTerminal(p);aux.visible=true;aux.panel.classList.remove('hidden');p.auxButton.classList.add('visible');
+  setTimeout(()=>{resizeAuxTerminal(p);aux.term.focus();},60);
+  if(!aux.ws)connectAuxTerminal(p);
+}
+function hideAuxTerminal(p){
+  if(!p.aux)return;
+  p.aux.visible=false;p.aux.panel.classList.add('hidden');p.auxButton.classList.remove('visible');
+}
+function destroyAuxTerminal(p){
+  if(!p.aux)return;
+  if(p.aux.ws)p.aux.ws.close();p.aux.term.dispose();p.aux.panel.remove();p.aux=null;p.auxButton.classList.remove('has-terminal','visible');
+}
+function resizeAuxTerminal(p){
+  const aux=p.aux;if(!aux?.visible)return;
+  try{aux.fit.fit();if(aux.ws?.readyState===1)aux.ws.send(JSON.stringify({type:'resize',cols:aux.term.cols,rows:aux.term.rows}))}catch{}
+}
+function connectAuxTerminal(p){
+  const aux=p.aux,ws=new WebSocket(`ws://${location.host}/ws`);aux.ws=ws;aux.state.textContent='Connecting…';
+  ws.onopen=()=>{resizeAuxTerminal(p);ws.send(JSON.stringify({type:'connect',mode:'shell',host:p.host,cols:aux.term.cols,rows:aux.term.rows}))};
+  ws.onmessage=e=>{
+    const m=JSON.parse(e.data);
+    if(m.type==='output')aux.term.write(Uint8Array.from(atob(m.data),c=>c.charCodeAt(0)));
+    if(m.type==='connected'){aux.state.textContent='Connected';aux.dot.classList.add('live');if(aux.visible)aux.term.focus();}
+    if(m.type==='exit'){aux.state.textContent='Shell exited ('+m.code+')';aux.dot.classList.remove('live');}
+    if(m.type==='error'){aux.state.textContent='Connection error';aux.term.writeln('\r\n\x1b[31m'+m.text+'\x1b[0m');}
+  };
+  ws.onerror=()=>{aux.state.textContent='WebSocket error';};
+  ws.onclose=e=>{if(!aux.state.textContent.startsWith('Shell exited'))aux.state.textContent='Disconnected ('+e.code+')';aux.dot.classList.remove('live');};
+}
+
+equalButton.onclick=toggleLayout;
+window.addEventListener('resize',()=>{panes.forEach(resize);panes.forEach(resizeAuxTerminal);});
+
+function stripAnsi(text){return String(text||'').replace(/\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1b\\))/g,'').replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g,'');}
+function parseGpuRows(raw){
+  const rows=[];
+  for(const line of stripAnsi(raw).split(/\r?\n/)){
+    const columns=line.split(/[│|]/).map(s=>s.trim());
+    const id=columns[0]?.match(/^(\d+)$/);
+    if(!id||columns.length<3)continue;
+    rows.push({id:id[1],status:(columns[1]||'').replace(/^[●•]\s*/,'').trim().toUpperCase(),user:(columns[2]||'-').trim(),details:(columns[5]||'').trim()});
+  }
+  return rows;
+}
+function normalizeGpuModel(model){
+  const value=String(model||'').trim();
+  if(!value||/^(-|N\/?A|UNKNOWN)$/i.test(value))return '';
+  const short=value.replace(/\b(?:NVIDIA|TESLA|GEFORCE|AMD|INSTINCT)\b/ig,' ').replace(/\s+/g,' ').trim();
+  const match=short.match(/\bRTX\s*\d{4}\b|\b[A-Z]{1,3}-?\d{1,4}[A-Z]{0,2}\b/i);
+  return match?match[0].replace(/[\s-]+/g,'').toUpperCase():short;
+}
+function predominantGpuType(models){
+  const counts=new Map();
+  models.forEach(value=>{const model=normalizeGpuModel(value);if(model)counts.set(model,(counts.get(model)||0)+1)});
+  if(!counts.size)return '';
+  const max=Math.max(...counts.values());
+  return '['+[...counts].filter(([,count])=>count===max).map(([model,count])=>`${count}x${model}`).join(', ')+']';
+}
+function gpuKind(row){
+  if(/^(AVAILABLE|FREE)$/.test(row.status))return 'free';
+  if(row.user.toLowerCase()===SSH_USER.toLowerCase())return 'mine';
+  if(/IN[_ ]?USE|RESERV|RUN|OCCUP|ACTIVE/.test(row.status)||row.user!=='-')return 'other';
+  return 'unknown';
+}
+function gpuGroups(rows){
+  const groups=[];
+  for(const row of rows){
+    const kind=gpuKind(row),label=kind==='free'?'FREE':row.user!=='-'?row.user:row.status||'UNKNOWN';
+    let group=groups.find(g=>g.label.toLowerCase()===label.toLowerCase());
+    if(!group){group={label,kind,count:0};groups.push(group);}group.count++;
+  }
+  groups.sort((a,b)=>a.label==='FREE'?-1:b.label==='FREE'?1:0);
+  return groups;
+}
+function statusBox(p){let box=p.el.querySelector('.gpu');if(!box){box=document.createElement('div');box.className='gpu';p.el.append(box);}return box;}
+function renderGpuStatus(p,data){
+  const box=statusBox(p);box.replaceChildren();
+  const rows=data.ok?parseGpuRows(data.text):[];
+  const gpuType=p.el.querySelector('.gpu-type'),typeSummary=predominantGpuType(data.models||[]);
+  gpuType.textContent=typeSummary;gpuType.title=typeSummary?`Predominant GPU type: ${typeSummary.slice(1,-1)}`:'';
+  if(!rows.length){const message=document.createElement('span');message.className='gpu-summary unavailable';message.textContent=data.ok?'GPU status unavailable':'chg status unavailable';box.append(message);return;}
+  const dots=document.createElement('div');dots.className='gpu-dots';dots.setAttribute('aria-label',`${rows.length} GPUs`);
+  rows.forEach(row=>{
+    const dot=document.createElement('span'),kind=gpuKind(row);
+    dot.className=`gpu-dot ${kind}`;dot.setAttribute('role','img');
+    dot.title=`GPU ${row.id}: ${row.status}${row.user!=='-'?' · '+row.user:''}${row.details?' · '+row.details:''}`;
+    dot.setAttribute('aria-label',dot.title);dots.append(dot);
+  });
+  const summary=document.createElement('span');summary.className='gpu-summary';
+  summary.textContent=gpuGroups(rows).map(g=>`${g.count} ${g.label}`).join(' | ');
+  summary.title=summary.textContent;box.append(dots,summary);
+}
+async function refreshGpu(p){
+  try{
+    const d=await fetch('/api/status',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({host:p.host})}).then(r=>r.json());
+    renderGpuStatus(p,d);
+  }catch{renderGpuStatus(p,{ok:false,text:''});}
+}
+function poll(){return Promise.all(panes.map(refreshGpu));}
+
+init();setInterval(poll,15000);
+</script></body></html>
