@@ -1,6 +1,6 @@
 # GPU Desk
 
-A small local dashboard for monitoring SSH GPU servers. GPU Desk reads host aliases from your local OpenSSH configuration, attaches to tmux sessions, and polls `chg status` for GPU reservations. It does not require GPU server names to be hardcoded in the app.
+A small local dashboard for monitoring tmux sessions of SSH GPU servers. GPU Desk reads host aliases from your local OpenSSH configuration, attaches to tmux sessions, and polls `chg status` for GPU reservations. It does not require GPU server names to be hardcoded in the app.
 
 ## Getting started for a new user
 
@@ -8,7 +8,7 @@ A small local dashboard for monitoring SSH GPU servers. GPU Desk reads host alia
 
 - A macOS or Linux computer (Windows users can run it under WSL).
 - Python 3.9 or newer and the local OpenSSH `ssh` client.
-- A browser with internet access to load xterm.js from jsDelivr.
+- A browser with internet access to load xterm.js from jsDelivr (primarily tested on firefox).
 - SSH access to the GPU servers, with your key available to `ssh`/`ssh-agent`.
 - On each remote server, `tmux` for attaching to an existing task, and `chg status` available in a non-interactive SSH command. `nvidia-smi` is needed for the GPU model/count label; reservation dots come from `chg status`.
 
@@ -20,14 +20,10 @@ GPU Desk uses your own SSH aliases. An alias can be any convenient name; `HostNa
 Host gpu-lab-a
     HostName gpu-a.cluster.example.org
     User alice
-    IdentityFile ~/.ssh/id_ed25519
-    ProxyJump login.cluster.example.org
 
 Host gpu-lab-b
     HostName gpu-b.cluster.example.org
     User alice
-    IdentityFile ~/.ssh/id_ed25519
-    ProxyJump login.cluster.example.org
 ```
 
 The app discovers concrete aliases from `Host` lines, including aliases in `Include` files. A wildcard-only entry such as `Host gpu-*` does not tell the app which specific servers to list; add explicit aliases for the servers you want to monitor. The app can use an alternate config file by setting `SSH_CONFIG`; that file is used both to discover aliases and for SSH connections.
