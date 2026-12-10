@@ -130,6 +130,37 @@ configure_git_identity() {
     fi
 }
 
+check_hf_token() {
+    local token_name="$1"
+    local token_value="$2"
+    local http_status
+
+    if [ -z "$token_value" ]; then
+        return 0
+    fi
+
+    if ! command -v curl &>/dev/null; then
+        echo "Unable to check $token_name: curl is not installed" >&2
+        return 0
+    fi
+
+    # Feed the authorization header over stdin so the token is not part of
+    # curl's command-line arguments or printed in setup output.
+    http_status="$(printf 'Authorization: Bearer %s\n' "$token_value" | curl --silent --output /dev/null --write-out '%{http_code}' --connect-timeout 5 --max-time 10 --header @- https://huggingface.co/api/whoami-v2)"
+
+    case "$http_status" in
+        200)
+            echo "$token_name is valid"
+            ;;
+        401|403)
+            echo "$token_name was rejected by Hugging Face (HTTP $http_status)" >&2
+            ;;
+        *)
+            echo "$token_name could not be checked (HTTP ${http_status:-000}); check network access and try again" >&2
+            ;;
+    esac
+}
+
 finish_setup() {
     if [ ! -e "$HOME/.config/gcloud/application_default_credentials.json" ]; then
         gcloud_setup
@@ -252,6 +283,22 @@ fi
 # Track if any setup changes are made
 SETUP_CHANGED=0
 NEEDS_MANUAL_SETUP=0
+
+### OTS HF TOKEN VALIDATION ###
+# Validate configured tokens once, then repeat when .secrets is updated.
+HF_SECRETS_FILE="$DEV_ENV_DIR/.secrets"
+HF_TOKEN_CHECK_MARKER="$HOME/.hf_token_validation_checked"
+if [ -f "$HF_SECRETS_FILE" ] && { [ ! -e "$HF_TOKEN_CHECK_MARKER" ] || [ "$HF_SECRETS_FILE" -nt "$HF_TOKEN_CHECK_MARKER" ]; }; then
+    if [ -n "${HF_TOKEN:-}${HF_TOKEN_READ:-}${HF_TOKEN_WRITE:-}" ]; then
+        echo "Checking Hugging Face tokens from .secrets..."
+        check_hf_token "HF_TOKEN" "${HF_TOKEN:-}"
+        check_hf_token "HF_TOKEN_READ" "${HF_TOKEN_READ:-}"
+        check_hf_token "HF_TOKEN_WRITE" "${HF_TOKEN_WRITE:-}"
+    else
+        echo "No Hugging Face tokens found in .secrets; skipping token check"
+    fi
+    touch "$HF_TOKEN_CHECK_MARKER"
+fi
 
 ### OTS UV UPDATE ###
 # Auto-update uv if a new version is available (check once per day)
